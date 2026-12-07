@@ -1,8 +1,18 @@
 diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
-index cba9cdb..fdc4c6a 100644
+index a86e528..8a219de 100644
 --- a/examples/companion_radio/MyMesh.cpp
 +++ b/examples/companion_radio/MyMesh.cpp
-@@ -819,6 +819,29 @@ bool MyMesh::onContactPathRecv(ContactInfo& contact, uint8_t* in_path, uint8_t i
+@@ -12,6 +12,9 @@ extern void t1EnterUsbUpdate();
+ #include <WiFi.h>
+ #endif
+ #include <Mesh.h>
++#ifdef T1_POCKET_UI
++#include <helpers/RepeaterDiscoveryProtocol.h>
++#endif
+ 
+ #define CMD_APP_START                 1
+ #define CMD_SEND_TXT_MSG              2
+@@ -806,6 +809,29 @@ bool MyMesh::onContactPathRecv(ContactInfo& contact, uint8_t* in_path, uint8_t i
    return BaseChatMesh::onContactPathRecv(contact, in_path, in_path_len, out_path, out_path_len, extra_type, extra, extra_len);
  }
  
@@ -33,20 +43,10 @@ index cba9cdb..fdc4c6a 100644
    if (packet->payload_len + 4 > sizeof(out_frame)) {
      MESH_DEBUG_PRINTLN("onControlDataRecv(), payload_len too long: %d", packet->payload_len);
 diff --git a/examples/companion_radio/MyMesh.h b/examples/companion_radio/MyMesh.h
-index eabd540..453528e 100644
+index ecca723..24be29e 100644
 --- a/examples/companion_radio/MyMesh.h
 +++ b/examples/companion_radio/MyMesh.h
-@@ -95,6 +95,9 @@ public:
-       virtual void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) = 0;
-       virtual void onQueueSizeChanged(int msgcount) = 0;
-       virtual void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) { }
-+#ifdef T1_POCKET_UI
-+      virtual void onPocketTxDone(const mesh::Packet* packet, bool sent) {}
-+#endif
-       virtual void onControlDataRecv(const mesh::Packet* pkt) { }
-       virtual void onChannelDataRecv(mesh::Packet *pkt, const mesh::GroupChannel &channel, uint16_t data_type,
-                                      const uint8_t *data, size_t data_len) { }
-@@ -121,6 +124,9 @@ public:
+@@ -99,6 +99,9 @@ public:
  
    void loop();
    void handleCmdFrame(size_t len);
@@ -54,9 +54,9 @@ index eabd540..453528e 100644
 +  void cancelPocketRequest(const mesh::Packet* packet, const uint8_t tag[4]);
 +#endif
    bool advert(bool flood = false);
-   void enterCLIRescue();
  
-@@ -144,6 +150,10 @@ protected:
+   void enterCLIRescue() override;
+@@ -127,6 +130,10 @@ protected:
    void sendFloodScoped(const ContactInfo& recipient, mesh::Packet* pkt, uint32_t delay_millis=0) override;
    void sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pkt, uint32_t delay_millis=0) override;
  
@@ -67,12 +67,53 @@ index eabd540..453528e 100644
    void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
    bool isAutoAddEnabled() const override;
    bool shouldAutoAddContactType(uint8_t type) const override;
-diff --git a/examples/companion_radio/ui-new/UITask.cpp b/examples/companion_radio/ui-new/UITask.cpp
-index 9bbd0f0..0ad57f0 100644
---- a/examples/companion_radio/ui-new/UITask.cpp
-+++ b/examples/companion_radio/ui-new/UITask.cpp
-@@ -874,8 +874,16 @@ void UITask::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
-   }
+diff --git a/src/helpers/MeshEventListener.h b/src/helpers/MeshEventListener.h
+index 86c4e03..45648de 100644
+--- a/src/helpers/MeshEventListener.h
++++ b/src/helpers/MeshEventListener.h
+@@ -10,6 +10,9 @@ public:
+     virtual void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) = 0;
+     virtual void onQueueSizeChanged(int msgcount) = 0;
+     virtual void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) { }
++#ifdef T1_POCKET_UI
++    virtual void onPocketTxDone(const mesh::Packet* packet, bool sent) {}
++#endif
+     virtual void onControlDataRecv(const mesh::Packet* pkt) { }
+     virtual void onChannelDataRecv(mesh::Packet *pkt, const mesh::GroupChannel &channel, uint16_t data_type,
+                                     const uint8_t *data, size_t data_len) { }
+diff --git a/src/helpers/RepeaterDiscoveryProtocol.h b/src/helpers/RepeaterDiscoveryProtocol.h
+new file mode 100644
+index 0000000..2bd905f
+--- /dev/null
++++ b/src/helpers/RepeaterDiscoveryProtocol.h
+@@ -0,0 +1,4 @@
++#pragma once
++
++#define CTL_TYPE_NODE_DISCOVER_REQ      0x80
++#define CTL_TYPE_NODE_DISCOVER_RESP     0x90
+diff --git a/src/helpers/ui/companion-new/UITask.cpp b/src/helpers/ui/companion-new/UITask.cpp
+index 5d5483f..09fea5e 100644
+--- a/src/helpers/ui/companion-new/UITask.cpp
++++ b/src/helpers/ui/companion-new/UITask.cpp
+@@ -3,6 +3,7 @@
+ #include "MyMesh.h"
+ #include "T1BuildSettings.h"
+ #endif
++#include <helpers/RepeaterDiscoveryProtocol.h>
+ #include <helpers/TxtDataHelpers.h>
+ #include "target.h"
+ #include <time.h>
+@@ -40,8 +41,6 @@ static long screenTimeoutMillis(const NodePrefs& prefs) {
+ #endif
+ 
+ // Copied from simple_repeater
+-#define CTL_TYPE_NODE_DISCOVER_REQ      0x80
+-#define CTL_TYPE_NODE_DISCOVER_RESP     0x90
+ 
+ #include "icons.h"
+ 
+@@ -1032,8 +1031,16 @@ void UITask::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
+ #endif
  }
  
 +#ifdef T1_POCKET_UI
@@ -89,23 +130,23 @@ index 9bbd0f0..0ad57f0 100644
    if (packet->payload_len >= 14 && (packet->payload[0] & 0xF0) == CTL_TYPE_NODE_DISCOVER_RESP) {
      ((HomeScreen *) home)->handleDiscoverResponse(packet);
    }
-@@ -1090,7 +1098,11 @@ void UITask::loop() {
-       _auto_off = millis() + AUTO_OFF_MILLIS;
-     }
+@@ -1294,7 +1301,11 @@ void UITask::loop() {
+         _auto_off = millis() + screenTimeoutMillis(*_node_prefs);
+       }
  #endif
 +#ifdef T1_POCKET_UI
-+    if (static_cast<HomeScreen*>(home)->displayIdleExpired(millis(), _auto_off)) {
++      if (static_cast<HomeScreen*>(home)->displayIdleExpired(millis(), _auto_off)) {
 +#else
-     if (millis() > _auto_off) {
+       if (millis() > _auto_off) {
 +#endif
-       _display->turnOff();
-     }
- #endif
-diff --git a/examples/companion_radio/ui-new/UITask.h b/examples/companion_radio/ui-new/UITask.h
-index 69ac415..85670bc 100644
---- a/examples/companion_radio/ui-new/UITask.h
-+++ b/examples/companion_radio/ui-new/UITask.h
-@@ -122,6 +122,9 @@ public:
+         if (_node_prefs->ui_auto_off_blank &&
+               !(_node_prefs->ui_auto_off_keep_msgs 
+                           && curr == msg_preview)) { 
+diff --git a/src/helpers/ui/companion-new/UITask.h b/src/helpers/ui/companion-new/UITask.h
+index f2b25ed..2a4ef60 100644
+--- a/src/helpers/ui/companion-new/UITask.h
++++ b/src/helpers/ui/companion-new/UITask.h
+@@ -142,6 +142,9 @@ public:
    void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) override;
    void onQueueSizeChanged(int offline_queue_size) override;
    void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) override;

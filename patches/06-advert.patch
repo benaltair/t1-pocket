@@ -1,8 +1,8 @@
 diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
-index 578f05b..cba9cdb 100644
+index 971224a..a86e528 100644
 --- a/examples/companion_radio/MyMesh.cpp
 +++ b/examples/companion_radio/MyMesh.cpp
-@@ -1330,21 +1330,7 @@ void MyMesh::handleCmdFrame(size_t len) {
+@@ -1321,21 +1321,7 @@ void MyMesh::handleCmdFrame(size_t len) {
        writeErrFrame(ERR_CODE_ILLEGAL_ARG);
      }
    } else if (cmd_frame[0] == CMD_SEND_SELF_ADVERT) {
@@ -25,20 +25,18 @@ index 578f05b..cba9cdb 100644
        writeOKFrame();
      } else {
        writeErrFrame(ERR_CODE_TABLE_FULL);
-@@ -2471,7 +2457,7 @@ void MyMesh::loop() {
+@@ -2650,6 +2636,27 @@ void MyMesh::loop() {
    }
  }
  
--bool MyMesh::advert() {
 +bool MyMesh::advert(bool flood) {
-   mesh::Packet* pkt;
-   if (_prefs.advert_loc_policy == ADVERT_LOC_NONE) {
-     pkt = createSelfAdvert(_prefs.node_name);
-@@ -2479,7 +2465,13 @@ bool MyMesh::advert() {
-     pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
-   }
-   if (pkt) {
--    sendZeroHop(pkt);
++  mesh::Packet* pkt;
++  if (_prefs.advert_loc_policy == ADVERT_LOC_NONE) {
++    pkt = createSelfAdvert(_prefs.node_name);
++  } else {
++    pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
++  }
++  if (pkt) {
 +    if (flood) {
 +      TransportKey scope;
 +      memcpy(&scope.key, _prefs.default_scope_key, sizeof(scope.key));
@@ -46,19 +44,24 @@ index 578f05b..cba9cdb 100644
 +    } else {
 +      sendZeroHop(pkt);
 +    }
-     return true;
-   } else {
-     return false;
++    return true;
++  } else {
++    return false;
++  }
++}
++
+ // To check if there is pending work
+ bool MyMesh::hasPendingWork() const {
+   return _mgr->getOutboundTotal() > 0 || dirty_contacts_expiry != 0;
 diff --git a/examples/companion_radio/MyMesh.h b/examples/companion_radio/MyMesh.h
-index 944790d..eabd540 100644
+index 28694b8..ecca723 100644
 --- a/examples/companion_radio/MyMesh.h
 +++ b/examples/companion_radio/MyMesh.h
-@@ -121,7 +121,7 @@ public:
+@@ -99,6 +99,7 @@ public:
  
    void loop();
    void handleCmdFrame(size_t len);
--  bool advert();
 +  bool advert(bool flood = false);
-   void enterCLIRescue();
  
-   int  getRecentlyHeard(AdvertPath dest[], int max_num);
+   void enterCLIRescue() override;
+   void savePrefs() override {

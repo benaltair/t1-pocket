@@ -1,7 +1,34 @@
+diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
+index fd0f2b3..a361646 100644
+--- a/examples/companion_radio/MyMesh.cpp
++++ b/examples/companion_radio/MyMesh.cpp
+@@ -1,4 +1,8 @@
+ #include "MyMesh.h"
++#ifdef T1_DUAL_COMPANION
++#include "UITask.h"
++extern UITask ui_task;
++#endif
+ 
+ #include <Arduino.h> // needed for PlatformIO
+ #ifdef ENABLE_WIFI_INTERFACE
+@@ -1113,6 +1117,12 @@ void MyMesh::handleCmdFrame(size_t len) {
+     text[tlen] = 0; // ensure null
+ 
+     reply_buf[0] = 0;
++#ifdef T1_DUAL_COMPANION
++    if (strcmp(text, "screen wake") == 0) {
++      ui_task.wakeHomeScreen();
++      strcpy(reply_buf, "OK");
++    } else
++#endif
+     if (!handleCommand(text, 0, reply_buf)) {
+       strcat(reply_buf, "Unknown command");   // reply_buf may have cmd prefix from 'text'
+     }
 diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.cpp
+index 57a33c1..140b030 100644
 --- a/examples/companion_radio/main.cpp
 +++ b/examples/companion_radio/main.cpp
-@@ -14,7 +14,12 @@
+@@ -19,7 +19,12 @@ static uint32_t _atoi(const char* sp) {
  
  // interface manager
  #include <helpers/MultiSerialInterface.h>
@@ -15,7 +42,7 @@ diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.c
  
  // include bluetooth interface
  #if defined(BLE_PIN_CODE)
-@@ -67,7 +72,20 @@
+@@ -72,7 +77,20 @@ MultiSerialInterface interface_manager;
  // include usb interface
  #if defined(ENABLE_USB_INTERFACE)
    #include <helpers/ArduinoSerialInterface.h>
@@ -37,7 +64,7 @@ diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.c
  #endif
  
  // include ethernet interface
-@@ -274,6 +292,9 @@
+@@ -314,6 +332,9 @@ void setup() {
    interface_manager.addInterface(InterfaceType::HardwareSerial, &hardware_serial_interface);
  #endif
  
@@ -47,8 +74,43 @@ diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.c
    the_mesh.startInterface(interface_manager);
    sensors.begin();
  
+diff --git a/src/helpers/ui/companion-new/UITask.cpp b/src/helpers/ui/companion-new/UITask.cpp
+index d91b527..b068dc3 100644
+--- a/src/helpers/ui/companion-new/UITask.cpp
++++ b/src/helpers/ui/companion-new/UITask.cpp
+@@ -1310,6 +1310,15 @@ void UITask::loop() {
+ #endif
+ }
+ 
++#ifdef T1_DUAL_COMPANION
++void UITask::wakeHomeScreen() {
++  if (!_display || !home) return;
++  static_cast<HomeScreen*>(home)->resetPage();
++  setCurrScreen(home);
++  checkDisplayOn(0);
++}
++#endif
++
+ char UITask::checkDisplayOn(char c) {
+   if (_display != NULL) {
+     if (!_display->isOn()) {
+diff --git a/src/helpers/ui/companion-new/UITask.h b/src/helpers/ui/companion-new/UITask.h
+index 09d2e59..f2b25ed 100644
+--- a/src/helpers/ui/companion-new/UITask.h
++++ b/src/helpers/ui/companion-new/UITask.h
+@@ -110,6 +110,9 @@ public:
+              BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date);
+ 
+   void gotoHomeScreen() { setCurrScreen(home); }
++#ifdef T1_DUAL_COMPANION
++  void wakeHomeScreen();
++#endif
+   void showAlert(const char* text, int duration_millis);
+   int  getMsgCount() const { return _msgcount; }
+   bool hasDisplay() const { return _display != NULL; }
 diff --git a/variants/heltec_t1/T1CompanionPort.h b/variants/heltec_t1/T1CompanionPort.h
 new file mode 100644
+index 0000000..52fb726
 --- /dev/null
 +++ b/variants/heltec_t1/T1CompanionPort.h
 @@ -0,0 +1,51 @@
@@ -103,88 +165,34 @@ new file mode 100644
 +    return 0;
 +  }
 +};
-diff --git a/variants/heltec_t1/target.cpp b/variants/heltec_t1/target.cpp
---- a/variants/heltec_t1/target.cpp
-+++ b/variants/heltec_t1/target.cpp
-@@ -5,6 +5,12 @@
- 
- #ifdef ENV_INCLUDE_GPS
- #include <helpers/sensors/MicroNMEALocationProvider.h>
-+#endif
-+
-+#ifdef T1_DUAL_COMPANION
-+// The framework's default 1200-baud gesture requests serial-only DFU.
-+// This board reliably enumerates its removable UF2 volume instead.
-+extern "C" void __wrap_enterSerialDfu(void) { enterUf2Dfu(); }
- #endif
- 
- T1Board board;
 diff --git a/variants/heltec_t1/platformio.ini b/variants/heltec_t1/platformio.ini
+index 2641256..1044fe7 100644
 --- a/variants/heltec_t1/platformio.ini
 +++ b/variants/heltec_t1/platformio.ini
-@@ -65,5 +65,8 @@
-   -I examples/companion_radio/ui-new
+@@ -70,6 +70,9 @@ build_flags =
    -D T1_COMPANION_CLOCK
+   -I examples/companion_radio
    -D T1_POCKET_UI
 +  -D T1_DUAL_COMPANION
 +  -D ENABLE_USB_INTERFACE
 +  -Wl,--wrap=enterSerialDfu
    -D UI_DISCOVER_SCREEN=0
    -D MAX_CONTACTS=350
-diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
---- a/examples/companion_radio/MyMesh.cpp
-+++ b/examples/companion_radio/MyMesh.cpp
-@@ -1,4 +1,8 @@
- #include "MyMesh.h"
-+#ifdef T1_DUAL_COMPANION
-+#include "UITask.h"
-+extern UITask ui_task;
-+#endif
- 
- #include <Arduino.h> // needed for PlatformIO
- #ifdef ENABLE_WIFI_INTERFACE
-@@ -1124,6 +1128,12 @@
-     text[tlen] = 0; // ensure null
- 
-     reply_buf[0] = 0;
-+#ifdef T1_DUAL_COMPANION
-+    if (strcmp(text, "screen wake") == 0) {
-+      ui_task.wakeHomeScreen();
-+      strcpy(reply_buf, "OK");
-+    } else
-+#endif
-     if (!handleCommand(text, 0, reply_buf)) {
-       strcat(reply_buf, "Unknown command");   // reply_buf may have cmd prefix from 'text'
-     }
-diff --git a/examples/companion_radio/ui-new/UITask.h b/examples/companion_radio/ui-new/UITask.h
---- a/examples/companion_radio/ui-new/UITask.h
-+++ b/examples/companion_radio/ui-new/UITask.h
-@@ -97,6 +97,9 @@
-   void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs);
- 
-   void gotoHomeScreen() { setCurrScreen(home); }
-+#ifdef T1_DUAL_COMPANION
-+  void wakeHomeScreen();
-+#endif
-   void showAlert(const char* text, int duration_millis);
-   int  getMsgCount() const { return _msgcount; }
-   bool hasDisplay() const { return _display != NULL; }
-diff --git a/examples/companion_radio/ui-new/UITask.cpp b/examples/companion_radio/ui-new/UITask.cpp
---- a/examples/companion_radio/ui-new/UITask.cpp
-+++ b/examples/companion_radio/ui-new/UITask.cpp
-@@ -1095,6 +1095,15 @@
+   -D MAX_GROUP_CHANNELS=40
+diff --git a/variants/heltec_t1/target.cpp b/variants/heltec_t1/target.cpp
+index 6c5a9fb..d6dfb69 100644
+--- a/variants/heltec_t1/target.cpp
++++ b/variants/heltec_t1/target.cpp
+@@ -7,6 +7,12 @@
+ #include <helpers/sensors/MicroNMEALocationProvider.h>
  #endif
- }
  
 +#ifdef T1_DUAL_COMPANION
-+void UITask::wakeHomeScreen() {
-+  if (!_display || !home) return;
-+  static_cast<HomeScreen*>(home)->resetPage();
-+  setCurrScreen(home);
-+  checkDisplayOn(0);
-+}
++// The framework's default 1200-baud gesture requests serial-only DFU.
++// This board reliably enumerates its removable UF2 volume instead.
++extern "C" void __wrap_enterSerialDfu(void) { enterUf2Dfu(); }
 +#endif
 +
- char UITask::checkDisplayOn(char c) {
-   if (_display != NULL) {
-     if (!_display->isOn()) {
+ T1Board board;
+ 
+ #if defined(P_LORA_SCLK)

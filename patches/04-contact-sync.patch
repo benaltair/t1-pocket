@@ -1,26 +1,8 @@
-diff --git a/variants/heltec_t1/T1CompanionClock.h b/variants/heltec_t1/T1CompanionClock.h
---- a/variants/heltec_t1/T1CompanionClock.h
-+++ b/variants/heltec_t1/T1CompanionClock.h
-@@ -14,6 +14,15 @@
- public:
-   static bool plausible(uint32_t utc) {
-     return utc >= 1735689600UL && utc < 2556144000UL; // 2025 through 2050 UTC
-+  }
-+
-+  // Keep legacy flash records intact. A future modification time is historical
-+  // data, included on a full refresh but never a high-water mark for new edits.
-+  uint32_t contactTimeForClient(uint32_t stored) const {
-+    return stored > seconds || stored >= 2556144000UL ? 1 : stored;
-+  }
-+  uint32_t contactCursorFromClient(uint32_t since) const {
-+    return since > seconds || since >= 2556144000UL ? 0 : since;
-   }
- 
-   bool isSynced() const { return synced && plausible(seconds); }
 diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
+index a361646..9963566 100644
 --- a/examples/companion_radio/MyMesh.cpp
 +++ b/examples/companion_radio/MyMesh.cpp
-@@ -186,7 +186,12 @@
+@@ -190,7 +190,12 @@ void MyMesh::writeContactRespFrame(uint8_t code, const ContactInfo &contact) {
    i += 4;
    memcpy(&out_frame[i], &contact.gps_lon, 4);
    i += 4;
@@ -33,7 +15,7 @@ diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMe
    i += 4;
    _serial->writeFrame(out_frame, i);
  }
-@@ -1243,6 +1248,9 @@
+@@ -1244,6 +1249,9 @@ void MyMesh::handleCmdFrame(size_t len) {
      } else {
        if (len >= 5) { // has optional 'since' param
          memcpy(&_iter_filter_since, &cmd_frame[1], 4);
@@ -43,7 +25,7 @@ diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMe
        } else {
          _iter_filter_since = 0;
        }
-@@ -2399,6 +2407,9 @@
+@@ -2588,6 +2596,9 @@ void MyMesh::checkSerialInterface() {
    ) {
      ContactInfo contact;
      if (_iter.hasNext(this, contact)) {
@@ -53,3 +35,23 @@ diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMe
        if (contact.lastmod > _iter_filter_since) { // apply the 'since' filter
          writeContactRespFrame(RESP_CODE_CONTACT, contact);
          if (contact.lastmod > _most_recent_lastmod) {
+diff --git a/variants/heltec_t1/T1CompanionClock.h b/variants/heltec_t1/T1CompanionClock.h
+index 21ef9e8..7834a17 100644
+--- a/variants/heltec_t1/T1CompanionClock.h
++++ b/variants/heltec_t1/T1CompanionClock.h
+@@ -16,6 +16,15 @@ public:
+     return utc >= 1735689600UL && utc < 2556144000UL; // 2025 through 2050 UTC
+   }
+ 
++  // Keep legacy flash records intact. A future modification time is historical
++  // data, included on a full refresh but never a high-water mark for new edits.
++  uint32_t contactTimeForClient(uint32_t stored) const {
++    return stored > seconds || stored >= 2556144000UL ? 1 : stored;
++  }
++  uint32_t contactCursorFromClient(uint32_t since) const {
++    return since > seconds || since >= 2556144000UL ? 0 : since;
++  }
++
+   bool isSynced() const { return synced && plausible(seconds); }
+   uint32_t getCurrentTime() override { return seconds; }
+ 
