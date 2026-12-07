@@ -1,0 +1,95 @@
+diff --git a/examples/companion_radio/main.cpp b/examples/companion_radio/main.cpp
+index 839d495..4e82432 100644
+--- a/examples/companion_radio/main.cpp
++++ b/examples/companion_radio/main.cpp
+@@ -35,6 +35,23 @@ MultiSerialInterface interface_manager;
+   #endif
+ #endif
+ 
++#if defined(T1_EXPERIMENTAL_BLE_BATTERY) && defined(BLE_PIN_CODE)
++#include "T1BatteryLevel.h"
++static BLEBas pocketBattery;
++static int pocketBatteryLevel = -1;
++static uint32_t pocketBatterySampleAt = 0;
++
++static void startPocketBattery(unsigned mv) {
++  const int level = t1BatteryPercent(mv);
++  if (level < 0) return;  // Don't register a made-up initial percentage.
++  pocketBattery.setPermission(SECMODE_ENC_WITH_MITM, SECMODE_NO_ACCESS);
++  if (pocketBattery.begin() == ERROR_NONE && pocketBattery.write(level)) {
++    pocketBatteryLevel = level;
++    pocketBatterySampleAt = millis();
++  }
++}
++#endif
++
+ // include wifi interface
+ #ifdef ENABLE_WIFI_INTERFACE
+   #ifndef WIFI_SSID
+@@ -207,6 +224,9 @@ void setup() {
+ // add bluetooth interface
+ #if defined(BLE_PIN_CODE)
+   bluetooth_interface.begin(BLE_NAME_PREFIX, the_mesh.getNodePrefs()->node_name, the_mesh.getBLEPin());
++#ifdef T1_EXPERIMENTAL_BLE_BATTERY
++  startPocketBattery(board.getBattMilliVolts());
++#endif
+   interface_manager.addInterface(InterfaceType::Bluetooth, &bluetooth_interface);
+ #endif
+ 
+@@ -292,6 +312,20 @@ void setup() {
+ void loop() {
+   the_mesh.loop();
+   interface_manager.loop();
++#if defined(T1_EXPERIMENTAL_BLE_BATTERY) && defined(BLE_PIN_CODE)
++  const uint32_t now = millis();
++  if (pocketBatteryLevel >= 0 && bluetooth_interface.isConnected() &&
++      now - pocketBatterySampleAt >= 30000u) {
++    pocketBatterySampleAt = now;
++    const int level = t1BatteryPercent(board.getBattMilliVolts());
++    // Keep the last valid reading on ADC errors and update GATT even if
++    // the peer has not subscribed to notifications.
++    if (level >= 0 && level != pocketBatteryLevel && pocketBattery.write(level)) {
++      pocketBatteryLevel = level;
++      pocketBattery.notify(level);
++    }
++  }
++#endif
+   sensors.loop();
+ #ifdef DISPLAY_CLASS
+   ui_task.loop();
+diff --git a/variants/heltec_t1/T1BatteryLevel.h b/variants/heltec_t1/T1BatteryLevel.h
+new file mode 100644
+index 0000000..adf68e9
+--- /dev/null
++++ b/variants/heltec_t1/T1BatteryLevel.h
+@@ -0,0 +1,18 @@
++#pragma once
++
++// A coarse voltage estimate for one Li-ion cell, not a calibrated fuel gauge.
++// Terminal voltage is affected by radio load and USB charging.
++inline int t1BatteryPercent(unsigned mv) {
++  if (mv < 2500 || mv > 4350) return -1;
++  const unsigned volts[] = {3300, 3450, 3650, 3800, 4000, 4200};
++  const unsigned levels[] = {0, 5, 20, 50, 80, 100};
++  if (mv <= volts[0]) return 0;
++  for (unsigned i = 1; i < sizeof(volts) / sizeof(volts[0]); ++i) {
++    if (mv <= volts[i]) {
++      const unsigned span = volts[i] - volts[i - 1];
++      return levels[i - 1] +
++          ((mv - volts[i - 1]) * (levels[i] - levels[i - 1]) + span / 2) / span;
++    }
++  }
++  return 100;
++}
+diff --git a/variants/heltec_t1/platformio.ini b/variants/heltec_t1/platformio.ini
+index 28ed67e..a670410 100644
+--- a/variants/heltec_t1/platformio.ini
++++ b/variants/heltec_t1/platformio.ini
+@@ -66,6 +66,7 @@ build_flags =
+   -D MAX_CONTACTS=350
+   -D MAX_GROUP_CHANNELS=40
+   -D BLE_PIN_CODE=123456
++  -D T1_EXPERIMENTAL_BLE_BATTERY
+   -D ENV_INCLUDE_GPS=1
+ ;  -D BLE_DEBUG_LOGGING=1
+   -D OFFLINE_QUEUE_SIZE=256

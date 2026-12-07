@@ -38,9 +38,11 @@ def build_version(tag, settings, patches):
     return f"{tag.removeprefix('companion-')}-t1{digest.hexdigest()[:6]}"
 
 
-def select_patches(profile):
+def select_patches(profile, experimental_ble_battery=False):
     patches = sorted((KIT / "patches").glob("*.patch"))
     for patch in patches:
+        if patch.name == "14-experimental-ble-battery.patch" and not experimental_ble_battery:
+            continue
         if profile == "clock" and patch.name != "01-clock.patch":
             continue
         if profile == "pocket" and patch.name in ("03-dual.patch", "04-contact-sync.patch", "05-wired-update.patch"):
@@ -69,6 +71,10 @@ def apply_and_test(repo, profile, patches):
         run("c++", "-std=c++11", "-I", KIT/"tests", "-I", repo/"src", "-I", repo/"variants/heltec_t1",
             KIT/"tests/ports.cpp", "-o", repo/"port-test", cwd=repo)
         run(repo/"port-test")
+    if (repo/"variants/heltec_t1/T1BatteryLevel.h").exists():
+        run("c++", "-std=c++11", "-I", repo/"variants/heltec_t1",
+            KIT/"tests/battery_level.cpp", "-o", repo/"battery-level-test", cwd=repo)
+        run(repo/"battery-level-test")
     config=output("git", "diff", "--check", cwd=repo)
     if config: raise ValueError(config)
 
@@ -82,6 +88,8 @@ def main():
     parser.add_argument("--config", type=Path, help="JSON preferences (default: pocket.local.json if present, otherwise pocket.example.json)")
     parser.add_argument("--profile", choices=("dual","pocket","clock"), default="dual")
     parser.add_argument("--source", default=UPSTREAM, help="Official repo URL or local Git release mirror")
+    parser.add_argument("--experimental-ble-battery", action="store_true",
+                        help="Enable the standard BLE Battery Service in a test build")
     parser.add_argument("--check-only", action="store_true", help="Apply patches and run host regression")
     parser.add_argument("--out", type=Path, default=Path("builds"))
     args=parser.parse_args()
@@ -92,7 +100,9 @@ def main():
         settings = load_settings(args.config)
     except (OSError, ValueError) as err:
         parser.error(str(err))
-    patches = list(select_patches(args.profile))
+    if args.experimental_ble_battery and args.profile == "clock":
+        parser.error("--experimental-ble-battery requires the dual or pocket profile")
+    patches = list(select_patches(args.profile, args.experimental_ble_battery))
     version = build_version(tag, settings, patches)
     if len(version)>19: raise ValueError("Version exceeds companion wire field")
     with tempfile.TemporaryDirectory(prefix="heltec-t1-") as tmp:

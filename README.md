@@ -12,6 +12,23 @@ An independent MeshCore companion firmware for the **Heltec Mesh Node T1** with 
 
 Each release also includes a Nordic application DFU ZIP and a SHA-256 manifest. For your own time zone, advert scope or display settings, see [Build from source](#build-from-source). [Heltec USB update instructions](https://github.com/HelTecAutomation/HeltecWiKi/blob/main/docs/devices/open-source-hardware/nrf52840-series/mesh-node-t1/Usage.md)
 
+## Experimental Bluetooth battery reporting
+
+Build with `python3 update.py --experimental-ble-battery --config pocket.example.json`.
+This opt-in build reports an estimated percentage through the standard Bluetooth
+Battery Service on the existing paired link. It does not change the device name,
+pairing, MeshCore service, or public release. The reading is an estimate from
+cell voltage and can drift while charging or under load. If there is no valid
+reading at boot, the service stays off until the next restart.
+
+This does **not** guarantee inclusion in Apple's Batteries widget. To test on
+an iPhone, use the existing MeshCore companion connection. Confirm the standard
+Battery Level characteristic is readable on the paired link, then check the
+large Batteries widget with MeshCore One backgrounded and after reconnection.
+If iOS retained the old service list, first back up the node identity, contacts,
+and channels before considering re-pairing. No Apple accessory identity or
+phone notification access is used.
+
 ## Roll back to stock
 
 Let the phone receive queued messages and keep a private backup. The [latest Pocket release](https://github.com/benaltair/t1-pocket/releases/latest) links to MeshCore’s stock T1 Bluetooth companion UF2 for that release when available. Connect USB, double-press the rear power button, and copy the stock UF2 to the same drive. Reconnect your phone over Bluetooth after restart.
