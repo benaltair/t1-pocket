@@ -1,116 +1,8 @@
-diff --git a/examples/companion_radio/ui-new/UITask.cpp b/examples/companion_radio/ui-new/UITask.cpp
-index bc25de7..a56af00 100644
---- a/examples/companion_radio/ui-new/UITask.cpp
-+++ b/examples/companion_radio/ui-new/UITask.cpp
-@@ -1,3 +1,7 @@
- #include "UITask.h"
-+#ifdef T1_POCKET_UI
-+#include "T1BuildSettings.h"
-+#define AUTO_OFF_MILLIS T1_SCREEN_TIMEOUT_MS
-+#endif
- #include <helpers/TxtDataHelpers.h>
- #include "../MyMesh.h"
-@@ -86,6 +86,9 @@ public:
-   }
- };
- 
-+#ifdef T1_POCKET_UI
-+#include "T1HomeScreen.h"
-+#else
- class HomeScreen : public UIScreen {
-   enum HomePage {
-     FIRST,
-@@ -627,6 +630,8 @@ public:
-   }
- };
- 
-+#endif  // T1_POCKET_UI
-+
- #ifndef UI_MSG_PREVIEW_SIZE
-   #define UI_MSG_PREVIEW_SIZE 78
- #endif
-@@ -756,7 +761,12 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
-   splash = new SplashScreen(this);
-   home = new HomeScreen(this, &rtc_clock, sensors, node_prefs);
-   msg_preview = new MsgPreviewScreen(this, &rtc_clock);
-+#ifdef T1_POCKET_UI
-+  setCurrScreen(home);
-+  if (_display) _display->turnOff();
-+#else
-   setCurrScreen(splash);
-+#endif
- }
- 
- void UITask::showAlert(const char* text, int duration_millis) {
-@@ -799,6 +809,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
- 
-   uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
-   ((MsgPreviewScreen *) msg_preview)->addPreview(path_len, from.name, text);
-+#ifndef T1_POCKET_UI
-   setCurrScreen(msg_preview);
- 
-   if (_display != NULL) {
-@@ -811,6 +822,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
-     }
-   }
- 
-+#endif
-   if (!hasConnection()) {
-     notify(UIEventType::contactMessage);
-   }
-@@ -819,6 +831,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
- void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) {
-   uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
-   ((MsgPreviewScreen *) msg_preview)->addPreview(path_len, channel_details.name, text);
-+#ifndef T1_POCKET_UI
-   setCurrScreen(msg_preview);
- 
-   if (_display != NULL) {
-@@ -831,6 +844,7 @@ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_det
-     }
-   }
- 
-+#endif
-   if (!hasConnection()) {
-     notify(UIEventType::channelMessage);
-   }
-@@ -1084,6 +1098,10 @@ void UITask::loop() {
- char UITask::checkDisplayOn(char c) {
-   if (_display != NULL) {
-     if (!_display->isOn()) {
-+#ifdef T1_POCKET_UI
-+      static_cast<HomeScreen*>(home)->resetPage();
-+      setCurrScreen(home);
-+#endif
-       _display->turnOn();   // turn display on and consume event
-       c = 0;
-     }
-@@ -1098,13 +1116,20 @@ char UITask::handleLongPress(char c) {
-     the_mesh.enterCLIRescue();
-     c = 0;   // consume event
-   }
-+#ifdef T1_POCKET_UI
-+  if (c && _display && !_display->isOn()) return checkDisplayOn(c);
-+#endif
-   return c;
- }
- 
- char UITask::handleDoubleClick(char c) {
-   MESH_DEBUG_PRINTLN("UITask: double-click triggered");
-+#ifdef T1_POCKET_UI
-+  return checkDisplayOn(c);
-+#else
-   checkDisplayOn(c);
-   return c;
-+#endif
- }
- 
- char UITask::handleTripleClick(char c) {
 diff --git a/src/helpers/ui/ST7735Display.cpp b/src/helpers/ui/ST7735Display.cpp
-index 344f5b1..eaac343 100644
+index 9143ee0..bde0b7e 100644
 --- a/src/helpers/ui/ST7735Display.cpp
 +++ b/src/helpers/ui/ST7735Display.cpp
-@@ -417,6 +417,46 @@ bool ST7735Display::i2c_probe(TwoWire& wire, uint8_t addr) {
+@@ -418,6 +418,46 @@ bool ST7735Display::i2c_probe(TwoWire& wire, uint8_t addr) {
    #define PIN_TFT_LEDA_CTL_ACTIVE  HIGH
  #endif
  
@@ -157,7 +49,7 @@ index 344f5b1..eaac343 100644
  // Color scheme
  ColorVal UIColor::window_bkg = ST77XX_WHITE;
  ColorVal UIColor::title_bkg = ST77XX_BLUE;
-@@ -428,12 +468,17 @@ ColorVal UIColor::popup_bkg = ST77XX_CYAN;
+@@ -429,12 +469,17 @@ ColorVal UIColor::popup_bkg = ST77XX_CYAN;
  ColorVal UIColor::popup_txt = ST77XX_BLACK;
  ColorVal UIColor::corp_blue = 0x001A;
  
@@ -175,7 +67,7 @@ index 344f5b1..eaac343 100644
          sprite->fillScreen(ST77XX_BLACK);
          sprite->setTextColor(curr_color = ST77XX_WHITE);
        } else {
-@@ -505,7 +550,11 @@ void ST7735Display::_resetAndInit() {
+@@ -506,7 +551,11 @@ void ST7735Display::_resetAndInit() {
      endFrame();
      
      // turn on backlight
@@ -187,7 +79,7 @@ index 344f5b1..eaac343 100644
  
  }
  
-@@ -527,7 +576,11 @@ void ST7735Display::turnOff() {
+@@ -528,7 +577,11 @@ void ST7735Display::turnOff() {
  
      //digitalWrite(PIN_TFT_RST, LOW);
      // Now turn off the backlight
@@ -199,9 +91,208 @@ index 344f5b1..eaac343 100644
      _isOn = false;
  
      if (_peripher_power) _peripher_power->release();
+diff --git a/src/helpers/ui/companion-new/UITask.cpp b/src/helpers/ui/companion-new/UITask.cpp
+index 4af7df6..d91b527 100644
+--- a/src/helpers/ui/companion-new/UITask.cpp
++++ b/src/helpers/ui/companion-new/UITask.cpp
+@@ -1,4 +1,8 @@
+ #include "UITask.h"
++#ifdef T1_POCKET_UI
++#include "MyMesh.h"
++#include "T1BuildSettings.h"
++#endif
+ #include <helpers/TxtDataHelpers.h>
+ #include "target.h"
+ #include <time.h>
+@@ -7,9 +11,13 @@
+   #include <WiFi.h>
+ #endif
+ 
+-#ifndef AUTO_OFF_MILLIS
+-  #define AUTO_OFF_MILLIS     15000   // 15 seconds
++static long screenTimeoutMillis(const NodePrefs& prefs) {
++#ifdef T1_POCKET_UI
++  return T1_SCREEN_TIMEOUT_MS;
++#else
++  return (long)prefs.ui_auto_off_delay * 1000;
+ #endif
++}
+ #define BOOT_SCREEN_MILLIS   3000   // 3 seconds
+ 
+ #ifdef PIN_STATUS_LED
+@@ -92,6 +100,9 @@ public:
+   }
+ };
+ 
++#ifdef T1_POCKET_UI
++#include "T1HomeScreen.h"
++#else
+ #if ENV_INCLUDE_GPS == 1
+ // exact period with the largest unit that divides it: "30s", "5m", "2h"
+ static void formatGpsPeriod(char* buf, size_t size, uint32_t seconds) {
+@@ -769,6 +780,8 @@ public:
+   }
+ };
+ 
++#endif  // T1_POCKET_UI
++
+ #ifndef UI_MSG_PREVIEW_SIZE
+   #define UI_MSG_PREVIEW_SIZE 78
+ #endif
+@@ -880,7 +893,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
+ #endif
+ 
+   _node_prefs = node_prefs;
+-  _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;
++  _auto_off = millis() + screenTimeoutMillis(*_node_prefs);
+   _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+ 
+   if (_display != NULL) {
+@@ -903,7 +916,12 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
+   splash = new SplashScreen(this, ver, build_date);
+   home = new HomeScreen(this, &rtc_clock, sensors, node_prefs);
+   msg_preview = new MsgPreviewScreen(this, &rtc_clock);
++#ifdef T1_POCKET_UI
++  setCurrScreen(home);
++  if (_display) _display->turnOff();
++#else
+   setCurrScreen(splash);
++#endif
+ }
+ 
+ void UITask::showAlert(const char* text, int duration_millis) {
+@@ -946,6 +964,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
+ 
+   uint8_t path_count = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;
+   ((MsgPreviewScreen *) msg_preview)->addPreview(path_count, from.name, text);
++#ifndef T1_POCKET_UI
+   setCurrScreen(msg_preview);
+ 
+   if (_display != NULL) {
+@@ -953,7 +972,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
+       _display->turnOn(_node_prefs->ui_max_partial);
+     }
+     if (_display->isOn()) {
+-      _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;  // extend the auto-off timer
++      _auto_off = millis() + screenTimeoutMillis(*_node_prefs);  // extend the auto-off timer
+       _next_refresh = 100;  // trigger refresh
+       if (_node_prefs->ui_backlight_on_msgs) {
+         _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+@@ -961,6 +980,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
+     }
+   }
+ 
++#endif
+   if (!hasConnection()) {
+     notify(UIEventType::contactMessage);
+   }
+@@ -969,6 +989,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
+ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) {
+   uint8_t path_count = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;
+   ((MsgPreviewScreen *) msg_preview)->addPreview(path_count, channel_details.name, text);
++#ifndef T1_POCKET_UI
+   setCurrScreen(msg_preview);
+ 
+   if (_display != NULL) {
+@@ -976,11 +997,12 @@ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_det
+       _display->turnOn(_node_prefs->ui_max_partial);
+     }
+     if (_display->isOn()) {
+-    _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;  // extend the auto-off timer
++    _auto_off = millis() + screenTimeoutMillis(*_node_prefs);  // extend the auto-off timer
+     _next_refresh = 100;  // trigger refresh
+     }
+   }
+ 
++#endif
+   if (!hasConnection()) {
+     notify(UIEventType::channelMessage);
+   }
+@@ -998,7 +1020,9 @@ void UITask::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
+     notify(UIEventType::newContactMessage);
+   }
+ 
++#ifndef T1_POCKET_UI
+   ((HomeScreen *) home)->addToRecents(contact);
++#endif
+ }
+ 
+ void UITask::onControlDataRecv(const mesh::Packet* packet) {
+@@ -1168,7 +1192,7 @@ void UITask::loop() {
+         _display->turnOn(_node_prefs->ui_max_partial);
+         _next_refresh = 0;
+       }
+-      _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;   // extend auto-off timer
++      _auto_off = millis() + screenTimeoutMillis(*_node_prefs);   // extend auto-off timer
+       _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000; // extend auto_off for backlight
+     }
+     next_backlight_btn_check = millis() + 100;
+@@ -1205,7 +1229,7 @@ void UITask::loop() {
+ 
+   if (c != 0 && curr) {
+     curr->handleInput(c);
+-    _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;   // extend auto-off timer
++    _auto_off = millis() + screenTimeoutMillis(*_node_prefs);   // extend auto-off timer
+     _next_refresh = 100;  // trigger refresh
+   }
+ 
+@@ -1237,14 +1261,14 @@ void UITask::loop() {
+       }
+       _display->endFrame();
+     }
+-    if (_node_prefs->ui_auto_off_delay > 0) {
++    if (screenTimeoutMillis(*_node_prefs) > 0) {
+ #ifdef KEEP_DISPLAY_ON_USB
+       // Opt-in: refresh the auto-off deadline while externally powered, so the
+       // timer counts from the moment external power is removed. Off by default
+       // because OLED panels burn in quickly; only enable for LCD targets or
+       // where the display is replaceable.
+       if (board.isExternalPowered()) {
+-        _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;
++        _auto_off = millis() + screenTimeoutMillis(*_node_prefs);
+       }
+ #endif
+       if (millis() > _auto_off) {
+@@ -1289,10 +1313,14 @@ void UITask::loop() {
+ char UITask::checkDisplayOn(char c) {
+   if (_display != NULL) {
+     if (!_display->isOn()) {
++#ifdef T1_POCKET_UI
++      static_cast<HomeScreen*>(home)->resetPage();
++      setCurrScreen(home);
++#endif
+       _display->turnOn(_node_prefs->ui_max_partial);   // turn display on and consume event
+       c = 0;
+     }
+-    _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;   // extend auto-off timer
++    _auto_off = millis() + screenTimeoutMillis(*_node_prefs);   // extend auto-off timer
+     if (_node_prefs->ui_backlight_on_keys) {
+       _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+     }
+@@ -1306,13 +1334,20 @@ char UITask::handleLongPress(char c) {
+     the_mesh->enterCLIRescue();
+     c = 0;   // consume event
+   }
++#ifdef T1_POCKET_UI
++  if (c && _display && !_display->isOn()) return checkDisplayOn(c);
++#endif
+   return c;
+ }
+ 
+ char UITask::handleDoubleClick(char c) {
+   MESH_DEBUG_PRINTLN("UITask: double-click triggered");
++#ifdef T1_POCKET_UI
++  return checkDisplayOn(c);
++#else
+   checkDisplayOn(c);
+   return c;
++#endif
+ }
+ 
+ char UITask::handleTripleClick(char c) {
 diff --git a/variants/heltec_t1/T1HomeScreen.h b/variants/heltec_t1/T1HomeScreen.h
 new file mode 100644
-index 0000000..a96af6b
+index 0000000..407e962
 --- /dev/null
 +++ b/variants/heltec_t1/T1HomeScreen.h
 @@ -0,0 +1,151 @@
@@ -357,13 +448,14 @@ index 0000000..a96af6b
 +  }
 +};
 diff --git a/variants/heltec_t1/platformio.ini b/variants/heltec_t1/platformio.ini
-index 22e0a5e..c3672db 100644
+index a2cb91c..2641256 100644
 --- a/variants/heltec_t1/platformio.ini
 +++ b/variants/heltec_t1/platformio.ini
-@@ -64,6 +64,8 @@ build_flags =
+@@ -68,6 +68,9 @@ build_flags =
    ${Heltec_t1.build_flags}
-   -I examples/companion_radio/ui-new
+   -I src/helpers/ui/companion-new
    -D T1_COMPANION_CLOCK
++  -I examples/companion_radio
 +  -D T1_POCKET_UI
 +  -D UI_DISCOVER_SCREEN=0
    -D MAX_CONTACTS=350

@@ -1,34 +1,8 @@
-diff --git a/examples/companion_radio/ui-new/UITask.cpp b/examples/companion_radio/ui-new/UITask.cpp
-index 0ad57f0..a0c98e2 100644
---- a/examples/companion_radio/ui-new/UITask.cpp
-+++ b/examples/companion_radio/ui-new/UITask.cpp
-@@ -774,7 +774,12 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
-   msg_preview = new MsgPreviewScreen(this, &rtc_clock);
- #ifdef T1_POCKET_UI
-   setCurrScreen(home);
--  if (_display) _display->turnOff();
-+  _next_refresh = 0;
-+  _auto_off = millis() + AUTO_OFF_MILLIS;
-+  if (_display && !T1Build::screenOnAtBoot) {
-+    static_cast<HomeScreen*>(home)->displayDidSleep();
-+    _display->turnOff();
-+  }
- #else
-   setCurrScreen(splash);
- #endif
-@@ -1100,6 +1105,7 @@ void UITask::loop() {
- #endif
- #ifdef T1_POCKET_UI
-     if (static_cast<HomeScreen*>(home)->displayIdleExpired(millis(), _auto_off)) {
-+      static_cast<HomeScreen*>(home)->displayDidSleep();
- #else
-     if (millis() > _auto_off) {
- #endif
 diff --git a/src/helpers/ui/ST7735Display.cpp b/src/helpers/ui/ST7735Display.cpp
-index eaac343..f284f17 100644
+index bde0b7e..a292f7a 100644
 --- a/src/helpers/ui/ST7735Display.cpp
 +++ b/src/helpers/ui/ST7735Display.cpp
-@@ -474,6 +474,10 @@ bool ST7735Display::begin() {
+@@ -475,6 +475,10 @@ bool ST7735Display::begin() {
    if (!sprite) {
      // alloc offscreen canvas
      sprite = new TFT_eSprite(&lcd);
@@ -39,6 +13,31 @@ index eaac343..f284f17 100644
      if (sprite) {
        if (sprite->createSprite(160, 80)) {
  #ifdef T1_POCKET_UI
+diff --git a/src/helpers/ui/companion-new/UITask.cpp b/src/helpers/ui/companion-new/UITask.cpp
+index 09fea5e..9a1ee59 100644
+--- a/src/helpers/ui/companion-new/UITask.cpp
++++ b/src/helpers/ui/companion-new/UITask.cpp
+@@ -924,7 +924,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
+   msg_preview = new MsgPreviewScreen(this, &rtc_clock);
+ #ifdef T1_POCKET_UI
+   setCurrScreen(home);
+-  if (_display) _display->turnOff();
++  _next_refresh = 0;
++  if (_display && !T1Build::screenOnAtBoot) {
++    static_cast<HomeScreen*>(home)->displayDidSleep();
++    _display->turnOff();
++  }
+ #else
+   setCurrScreen(splash);
+ #endif
+@@ -1303,6 +1307,7 @@ void UITask::loop() {
+ #endif
+ #ifdef T1_POCKET_UI
+       if (static_cast<HomeScreen*>(home)->displayIdleExpired(millis(), _auto_off)) {
++        static_cast<HomeScreen*>(home)->displayDidSleep();
+ #else
+       if (millis() > _auto_off) {
+ #endif
 diff --git a/variants/heltec_t1/PocketName.h b/variants/heltec_t1/PocketName.h
 new file mode 100644
 index 0000000..3266f02

@@ -1,7 +1,40 @@
+diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
+index 9963566..971224a 100644
+--- a/examples/companion_radio/MyMesh.cpp
++++ b/examples/companion_radio/MyMesh.cpp
+@@ -2,6 +2,9 @@
+ #ifdef T1_DUAL_COMPANION
+ #include "UITask.h"
+ extern UITask ui_task;
++#include "T1CompanionPort.h"
++extern T1CompanionPort interface_manager;
++extern void t1EnterUsbUpdate();
+ #endif
+ 
+ #include <Arduino.h> // needed for PlatformIO
+@@ -1123,7 +1126,16 @@ void MyMesh::handleCmdFrame(size_t len) {
+ 
+     reply_buf[0] = 0;
+ #ifdef T1_DUAL_COMPANION
+-    if (strcmp(text, "screen wake") == 0) {
++    if (strcmp(text, "usb update") == 0) {
++      if (!interface_manager.isUsbOwner()) {
++        strcpy(reply_buf, "Connect via USB");
++      } else if (offline_queue_len) {
++        strcpy(reply_buf, "Receive queued messages first");
++      } else {
++        if (dirty_contacts_expiry) saveContacts();
++        t1EnterUsbUpdate();
++      }
++    } else if (strcmp(text, "screen wake") == 0) {
+       ui_task.wakeHomeScreen();
+       strcpy(reply_buf, "OK");
+     } else
 diff --git a/variants/heltec_t1/T1CompanionPort.h b/variants/heltec_t1/T1CompanionPort.h
+index 52fb726..98ede3e 100644
 --- a/variants/heltec_t1/T1CompanionPort.h
 +++ b/variants/heltec_t1/T1CompanionPort.h
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,7 @@ public:
      ports[1] = &usb;
    }
  
@@ -10,6 +43,7 @@ diff --git a/variants/heltec_t1/T1CompanionPort.h b/variants/heltec_t1/T1Compani
    bool isWriteBusy() const override { return isConnected() && owner->isWriteBusy(); }
  
 diff --git a/variants/heltec_t1/target.cpp b/variants/heltec_t1/target.cpp
+index d6dfb69..ae5d936 100644
 --- a/variants/heltec_t1/target.cpp
 +++ b/variants/heltec_t1/target.cpp
 @@ -10,7 +10,15 @@
@@ -29,34 +63,3 @@ diff --git a/variants/heltec_t1/target.cpp b/variants/heltec_t1/target.cpp
  #endif
  
  T1Board board;
-diff --git a/examples/companion_radio/MyMesh.cpp b/examples/companion_radio/MyMesh.cpp
---- a/examples/companion_radio/MyMesh.cpp
-+++ b/examples/companion_radio/MyMesh.cpp
-@@ -2,6 +2,9 @@
- #ifdef T1_DUAL_COMPANION
- #include "UITask.h"
- extern UITask ui_task;
-+#include "T1CompanionPort.h"
-+extern T1CompanionPort interface_manager;
-+extern void t1EnterUsbUpdate();
- #endif
- 
- #include <Arduino.h> // needed for PlatformIO
-@@ -1134,7 +1137,16 @@
- 
-     reply_buf[0] = 0;
- #ifdef T1_DUAL_COMPANION
--    if (strcmp(text, "screen wake") == 0) {
-+    if (strcmp(text, "usb update") == 0) {
-+      if (!interface_manager.isUsbOwner()) {
-+        strcpy(reply_buf, "Connect via USB");
-+      } else if (offline_queue_len) {
-+        strcpy(reply_buf, "Receive queued messages first");
-+      } else {
-+        if (dirty_contacts_expiry) saveContacts();
-+        t1EnterUsbUpdate();
-+      }
-+    } else if (strcmp(text, "screen wake") == 0) {
-       ui_task.wakeHomeScreen();
-       strcpy(reply_buf, "OK");
-     } else

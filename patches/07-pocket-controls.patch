@@ -1,8 +1,9 @@
-diff --git a/examples/companion_radio/ui-new/UITask.cpp b/examples/companion_radio/ui-new/UITask.cpp
-index 9c38324..4a29e88 100644
---- a/examples/companion_radio/ui-new/UITask.cpp
-+++ b/examples/companion_radio/ui-new/UITask.cpp
-@@ -88,5 +88,9 @@ public:
+diff --git a/src/helpers/ui/companion-new/UITask.cpp b/src/helpers/ui/companion-new/UITask.cpp
+index b068dc3..e166aa2 100644
+--- a/src/helpers/ui/companion-new/UITask.cpp
++++ b/src/helpers/ui/companion-new/UITask.cpp
+@@ -101,7 +101,11 @@ public:
+ };
  
  #ifdef T1_POCKET_UI
 +#include <helpers/nrf52/SerialBLEInterface.h>
@@ -11,9 +12,11 @@ index 9c38324..4a29e88 100644
 +#include "T1PocketButtons.h"
 +static T1PocketButtons pocketButtons;
  #else
- class HomeScreen : public UIScreen {
-@@ -733,5 +737,8 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
-   _auto_off = millis() + AUTO_OFF_MILLIS;
+ #if ENV_INCLUDE_GPS == 1
+ // exact period with the largest unit that divides it: "30s", "5m", "2h"
+@@ -882,7 +886,10 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
+   the_mesh = mesh;
+   _ble_pin = ble_pin;
  
 -#if defined(PIN_USER_BTN)
 +#if defined(T1_POCKET_UI)
@@ -22,7 +25,9 @@ index 9c38324..4a29e88 100644
 +#elif defined(PIN_USER_BTN)
    user_btn.begin();
  #endif
-@@ -928,5 +935,7 @@ void UITask::shutdown(bool restart){
+ #if defined(PIN_USER_BTN_ANA)
+@@ -1089,7 +1096,9 @@ void UITask::shutdown(bool restart){
+ }
  
  bool UITask::isButtonPressed() const {
 -#ifdef PIN_USER_BTN
@@ -31,7 +36,9 @@ index 9c38324..4a29e88 100644
 +#elif defined(PIN_USER_BTN)
    return user_btn.isPressed();
  #else
-@@ -937,5 +946,19 @@ bool UITask::isButtonPressed() const {
+   return false;
+@@ -1098,7 +1107,21 @@ bool UITask::isButtonPressed() const {
+ 
  void UITask::loop() {
    char c = 0;
 -#if UI_HAS_JOYSTICK
@@ -51,19 +58,23 @@ index 9c38324..4a29e88 100644
 +  }
 +#elif UI_HAS_JOYSTICK
    int ev = user_btn.check();
+   if (_locked) ev = handleLocked(ev, KEY_ENTER);
    if (ev == BUTTON_EVENT_CLICK) {
-@@ -1109,5 +1132,5 @@ char UITask::checkDisplayOn(char c) {
+@@ -1323,7 +1346,7 @@ char UITask::checkDisplayOn(char c) {
+   if (_display != NULL) {
      if (!_display->isOn()) {
  #ifdef T1_POCKET_UI
 -      static_cast<HomeScreen*>(home)->resetPage();
 +      if (c) static_cast<HomeScreen*>(home)->wakeForButton();
        setCurrScreen(home);
  #endif
+       _display->turnOn(_node_prefs->ui_max_partial);   // turn display on and consume event
 diff --git a/variants/heltec_t1/T1HomeScreen.h b/variants/heltec_t1/T1HomeScreen.h
-index a96af6b..d8d5310 100644
+index 407e962..a946b52 100644
 --- a/variants/heltec_t1/T1HomeScreen.h
 +++ b/variants/heltec_t1/T1HomeScreen.h
-@@ -7,4 +7,12 @@ class HomeScreen : public UIScreen {
+@@ -7,6 +7,14 @@ class HomeScreen : public UIScreen {
+   UITask* task;
    NodePrefs* prefs;
    Page page = Home;
 +  bool pairingPromptShown = false;
@@ -76,7 +87,9 @@ index a96af6b..d8d5310 100644
 +
    bool powerOffAfterRelease = false;
  
-@@ -39,7 +47,30 @@ public:
+   static bool validBattery(unsigned mv) {
+@@ -39,9 +47,32 @@ public:
+   HomeScreen(UITask* task, mesh::RTCClock*, SensorManager*, NodePrefs* prefs)
      : task(task), prefs(prefs) {}
  
 -  void resetPage() { page = Home; }
@@ -108,14 +121,18 @@ index a96af6b..d8d5310 100644
 +    const int pageCount = pin ? Count : Pairing;
      const bool gps = task->getGPSState();
      const bool usb = board.isExternalPowered();
-@@ -60,5 +91,5 @@ public:
+     const unsigned mv = task->getBattMilliVolts();
+@@ -60,7 +91,7 @@ public:
+     const char* hint;
      char detail[32];
      d.setColor(UIColor::primary_txt);
 -    if (page == Home) {
 +    if (visible == Home) {
        if (rtc_clock.isSynced()) {
          const int utcMinutes = (rtc_clock.getCurrentTime() / 60) % 1440;
-@@ -90,12 +121,10 @@ public:
+         const int localMinutes = (utcMinutes + T1Build::utcOffsetMinutes + 1440) % 1440;
+@@ -85,14 +116,12 @@ public:
+         snprintf(detail, sizeof(detail), "-- V");
        d.drawTextRightAlign(125, 39, detail);
        hint = "Hold to send advert";
 -    } else if (page == GPS) {
@@ -130,7 +147,9 @@ index a96af6b..d8d5310 100644
 +    } else if (visible == Hibernate) {
        d.setTextSize(2);
        d.drawTextLeftAlign(3, 19, "Hibernate");
-@@ -105,16 +134,11 @@ public:
+       d.setTextSize(1);
+@@ -100,33 +129,35 @@ public:
+       d.drawTextLeftAlign(3, 39, "Radio will power down");
        hint = "Hold to hibernate";
      } else {
 -      const uint32_t pin = the_mesh.getBLEPin();
@@ -151,7 +170,7 @@ index a96af6b..d8d5310 100644
 +      hint = pairingIntro ? "Tap to dismiss" : "Tap to browse";
      }
      d.setColor(UIColor::title_bkg);
-@@ -122,6 +146,6 @@ public:
+     d.fillRect(3, 49, 122, 1);
      d.setColor(UIColor::title_txt);
      d.drawTextLeftAlign(3, 54, hint);
 -    for (int i=0; i<Count; ++i) {
@@ -160,7 +179,8 @@ index a96af6b..d8d5310 100644
 +      d.setColor(i == visible ? UIColor::title_txt : UIColor::title_bkg);
        d.fillRect(110+i*5, 56, 3, 2);
      }
-@@ -130,6 +154,13 @@ public:
+     return 1000;
+   }
  
    bool handleInput(char c) override {
 +    const uint32_t pin = pairingPin();
@@ -175,6 +195,7 @@ index a96af6b..d8d5310 100644
 +      page = Page((int(page) + (c == KEY_NEXT ? 1 : pageCount-1)) % pageCount);
        return true;
      }
+     if (c != KEY_ENTER) return false;
 diff --git a/variants/heltec_t1/T1PocketButtons.h b/variants/heltec_t1/T1PocketButtons.h
 new file mode 100644
 index 0000000..4eb557e

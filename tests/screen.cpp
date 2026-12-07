@@ -9,9 +9,8 @@
 #include <utility>
 #include <vector>
 #include <Packet.h>
+#include <helpers/RepeaterDiscoveryProtocol.h>
 #define T1_POCKET_UI
-#define CTL_TYPE_NODE_DISCOVER_REQ 0x80
-#define CTL_TYPE_NODE_DISCOVER_RESP 0x90
 #define ADV_TYPE_REPEATER 2
 #define PUSH_CODE_CONTROL_DATA 0x8e
 mesh::Packet::Packet() : header(0), payload_len(0), path_len(0) {}
@@ -26,7 +25,7 @@ int xTaskCheckForTimeOut(TimeOut_t* time, uint32_t* remaining) {
   return elapsedMs * 1024 / 1000 - time->at >= *remaining;
 }
 struct UITask;
-struct FakeSerial {
+struct MultiSerialInterface {
   bool connected = false;
   unsigned frames = 0;
   bool isConnected() { return connected; }
@@ -45,6 +44,7 @@ struct { bool usb=true; bool isExternalPowered() { return usb; } } board;
 struct BaseChatMesh {
   void logTx(mesh::Packet*, int) {}
   void logTxFail(mesh::Packet*, int) {}
+  void enterCLIRescue() { assert(false); }
 };
 struct MyMesh : BaseChatMesh {
   struct Queue {
@@ -59,7 +59,7 @@ struct MyMesh : BaseChatMesh {
   void logTx(mesh::Packet*,int);
   void logTxFail(mesh::Packet*,int);
   UITask* _listener = nullptr;
-  FakeSerial* _serial = &serialPort;
+  MultiSerialInterface* _serial = &serialPort;
   FakeRadio* _radio = &fakeRadio;
   uint8_t out_frame[256];
   unsigned requests = 0, allocations = 0, tag = 0;
@@ -84,7 +84,6 @@ struct MyMesh : BaseChatMesh {
   }
   void sendZeroHop(mesh::Packet* p) { assert(p == &request && !queue.pkt); queue.pkt=p; ++requests; }
   void onControlDataRecv(mesh::Packet*);
-  void enterCLIRescue() { assert(false); }
   unsigned sent=0;
   bool flooded=false;
   uint32_t pin=42;
@@ -96,16 +95,28 @@ struct {
   bool isEnabled() const { return enabled; }
   bool isConnected() const { return connected; }
 } bluetooth_interface;
-struct NodePrefs { char node_name[32]="Pocket"; };
+struct NodePrefs {
+  char node_name[32] = "Pocket";
+  int32_t ui_backlight_delay = 5;
+  uint8_t ui_backlight_on_keys = 1;
+  uint8_t ui_max_partial = 0;
+  uint8_t ui_auto_off_blank = 0;
+  uint8_t ui_auto_off_keep_msgs = 1;
+};
 struct SensorManager {};
 struct UITask {
   UIScreen *home=nullptr, *curr=nullptr, *splash=nullptr, *msg_preview=nullptr;
   DisplayDriver* _display=nullptr;
   SensorManager* _sensors=nullptr;
   NodePrefs* _node_prefs=nullptr;
+  MultiSerialInterface* _interfaceManager=nullptr;
+  BaseChatMesh* the_mesh=nullptr;
+  uint32_t _ble_pin=0;
+  unsigned long _backlight_off=0;
   unsigned long _auto_off=0, _next_refresh=0, ui_started_at=0, _alert_expiry=0;
   char _alert[32]={};
-  void begin(DisplayDriver*, SensorManager*, NodePrefs*);
+  void begin(DisplayDriver*, SensorManager*, NodePrefs*, MultiSerialInterface*, BaseChatMesh*, uint32_t,
+             const char*, const char*);
   void loop();
   void setCurrScreen(UIScreen*);
   char checkDisplayOn(char);
@@ -140,17 +151,16 @@ bool t1LastGpsPosition(int32_t& lat, int32_t& lon, uint32_t& age) {
 #include <T1HomeScreen.h>
 #include <T1PocketButtons.h>
 T1PocketButtons pocketButtons;
-#define AUTO_OFF_MILLIS T1_SCREEN_TIMEOUT_MS
 enum { PIN_BUTTON1=1, PIN_BUTTON2=2, LOW=0, INPUT=0 };
 int downPin=0;
 int digitalRead(int pin) { return pin==downPin ? LOW : 1; }
 void pinMode(int,int) {}
 struct SplashScreen : UIScreen {
-  explicit SplashScreen(UITask*) {}
+  SplashScreen(UITask*, const char*, const char*) {}
   int render(DisplayDriver&) override { assert(false); return 0; }
 };
 struct MsgPreviewScreen : SplashScreen {
-  MsgPreviewScreen(UITask* t,mesh::RTCClock*) : SplashScreen(t) {}
+  MsgPreviewScreen(UITask* t,mesh::RTCClock*) : SplashScreen(t, nullptr, nullptr) {}
 };
 #include "t1-test-callbacks.h"
 
@@ -210,7 +220,7 @@ static void testWake() {
   SensorManager sensors;
   auto step = [&](uint32_t ms) { elapsedMs+=ms; nowMs=uint32_t(elapsedMs); task.loop(); };
   auto tap = [&](int pin) { downPin=pin; step(1); step(26); downPin=0; step(1); step(26); };
-  task.begin(&panel,&sensors,&prefs);
+  task.begin(&panel, &sensors, &prefs, &serialPort, &the_mesh, the_mesh.getBLEPin(), "test", "");
   step(1);
   assert(panel.on==T1Build::screenOnAtBoot);
   if (!panel.on) tap(PIN_BUTTON1);
