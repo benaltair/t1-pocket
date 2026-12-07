@@ -4,14 +4,30 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
+import time
 
 UPSTREAM = "meshcore-dev/MeshCore"
 TAG = re.compile(r"companion-v(\d+)\.(\d+)\.(\d+)")
 SHA = re.compile(r"[0-9a-f]{40}")
+TRANSIENT_HTTP = re.compile(r"\bHTTP (500|502|503|504)\b")
 
 
 def output(*args):
     return subprocess.check_output(args, text=True).strip()
+
+
+def gh_api(*args):
+    delays = (1, 2)
+    for attempt in range(len(delays) + 1):
+        result = subprocess.run(("gh", "api", *args), capture_output=True, text=True)
+        if result.stderr:
+            print(result.stderr.rstrip(), file=sys.stderr)
+        if result.returncode == 0:
+            return result.stdout.strip()
+        if attempt == len(delays) or not TRANSIENT_HTTP.search(result.stderr):
+            result.check_returncode()
+        time.sleep(delays[attempt])
 
 
 def version(tag):
@@ -42,7 +58,7 @@ def resolve_tags(refs, tags):
 
 
 def api_pages(endpoint):
-    pages = json.loads(output("gh", "api", "--paginate", "--slurp", endpoint))
+    pages = json.loads(gh_api("--paginate", "--slurp", endpoint))
     return [item for page in pages for item in page]
 
 
@@ -54,7 +70,7 @@ def main():
     updates = []
     if event in ("schedule", "workflow_dispatch") and os.environ["GITHUB_REF_NAME"] == os.environ["BASE"]:
         repo = os.environ["GITHUB_REPOSITORY"]
-        created = output("gh", "api", "repos/" + repo, "--jq", ".created_at")
+        created = gh_api("repos/" + repo, "--jq", ".created_at")
         releases = api_pages(f"repos/{UPSTREAM}/releases?per_page=100")
         prs = api_pages(f"repos/{repo}/pulls?state=all&per_page=100")
         reviewed = {pr["head"]["ref"].removeprefix("updates/") for pr in prs
